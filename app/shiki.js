@@ -74,7 +74,7 @@ var Shiki = (function () {
   }
   function changed() { index = null; onChange.forEach(function (f) { f(); }); }
   function put(r, info) {
-    var all = rates(), row = [r.target_id, r.id, r.status, r.episodes || 0, r.score || 0, info.name, info.russian, info.episodes || 0], at = -1;
+    var all = rates(), row = [r.target_id, r.id, r.status, r.episodes || 0, r.score || 0, info.name, info.russian, info.episodes || 0, info.score || ''], at = -1;
     all.list.forEach(function (x, i) { if (x[0] === r.target_id) at = i; });
     if (at < 0) all.list.push(row); else all.list[at] = row;
     Site.save('shikiRates', all); changed();
@@ -112,13 +112,44 @@ var Shiki = (function () {
   }
 
   // Общая оценка тайтла на Shikimori, строкой вида «8.31»; пусто, если тайтл не найден или оценок ещё нет.
-  var scores = {};
+  // Помним неделю: в каталоге их спрашивают для каждой карточки.
+  var scores = null, WEEK = 7 * 86400000;
+  function memo() { if (!scores) scores = Site.load('shikiAvg', {}); return scores; }
+  function neat(x) { return Number(x) > 0 ? String(Math.round(x * 100) / 100) : ''; }
+  function keep(id, v) {
+    var m = memo(), ids; m[id] = [v, Date.now()]; ids = Object.keys(m);
+    if (ids.length > 1000) ids.sort(function (a, b) { return m[a][1] - m[b][1]; }).slice(0, 200).forEach(function (k) { delete m[k]; });
+    Site.save('shikiAvg', m); return v;
+  }
+  // Что известно без запроса; null: ещё не спрашивали.
+  function avg(item) {
+    if (!linked()) return '';
+    if (!index) build();
+    var f = find(item), row = f && index.byId[f.anime], c = memo()[item.id];
+    if (row && Number(row[8]) > 0) return neat(row[8]);
+    return c && Date.now() - c[1] < WEEK ? c[0] : null;
+  }
+  // Очередь для карточек на экране: не больше 80 в минуту, чтобы не упереться в ограничение Shikimori.
+  var asking = [], timer = null, told = null;
+  function want(item, cb) {
+    told = cb;
+    if (avg(item) !== null || asking.some(function (x) { return x.id === item.id; })) return;
+    asking.push(item); if (asking.length > 300) asking.shift();
+    if (!timer) timer = setTimeout(ask1, 300);
+  }
+  function ask1() {
+    var top = Nav.top(); timer = null;
+    if (document.hidden || (top && top.player)) { timer = setTimeout(ask1, 3000); return; }
+    var it = asking.pop(); if (!it) return;
+    var wait = 750;
+    score(it).then(function () { told(it.id); }, function (e) { if (/подождать/.test(e.message)) wait = 60000; it.tries = (it.tries || 0) + 1; if (it.tries < 3) asking.unshift(it); }).then(function () { if (asking.length && !timer) timer = setTimeout(ask1, wait); });
+  }
   function score(item) {
     if (!linked()) return Promise.resolve('');
-    if (scores[item.id]) return Promise.resolve(scores[item.id]);
+    var a0 = avg(item); if (a0 !== null) return Promise.resolve(a0);
     return resolve(item).then(function (a) {
-      if (!a) return '';
-      return (a.score === undefined ? api('GET', '/api/animes/' + a.id) : Promise.resolve(a)).then(function (x) { return (scores[item.id] = Number(x.score) > 0 ? String(x.score) : ''); });
+      if (!a) return keep(item.id, '');
+      return (a.score === undefined ? api('GET', '/api/animes/' + a.id) : Promise.resolve(a)).then(function (x) { return keep(item.id, neat(x.score)); });
     });
   }
 
@@ -168,7 +199,7 @@ var Shiki = (function () {
   }
 
   function choose(item, animeId) { // 0: на Shikimori такого нет, не спрашивать
-    delete scores[item.id];
+    delete memo()[item.id];
     var m = Site.load('shikiMap', {}); m[item.id] = animeId; Site.save('shikiMap', m);
     var q = Site.load('shikiQueue', {}); if (q[item.id]) { delete q[item.id].ask; Site.save('shikiQueue', q); }
     changed();
@@ -182,6 +213,6 @@ var Shiki = (function () {
   }
 
   return { linked: linked, user: function () { var t = token(); return t ? t.user.nickname : null; }, sync: sync, find: find, search: search, choose: choose, asks: asks,
-    watched: function (i, e) { var p = watched(i, e); if (p) p.catch(function () {}); }, mark: function (i, e) { return enqueue(i, e, 0).then(function () { return !asks(i); }); }, rate: rate, score: score, unlink: unlink, count: function () { return rates().list.length; }, syncedAt: function () { return rates().at; }, onChange: function (f) { onChange.push(f); },
+    watched: function (i, e) { var p = watched(i, e); if (p) p.catch(function () {}); }, mark: function (i, e) { return enqueue(i, e, 0).then(function () { return !asks(i); }); }, rate: rate, score: score, avg: avg, want: want, unlink: unlink, count: function () { return rates().list.length; }, syncedAt: function () { return rates().at; }, onChange: function (f) { onChange.push(f); },
     waiting: function () { return Object.keys(Site.load('shikiQueue', {})).length; }, _norm: { orig: orig, rus: rus } };
 })();

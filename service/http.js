@@ -112,7 +112,7 @@ function shikimori(opts, cb) {
       var j = null; try { j = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch (e) {}
       // Большой список ужимаем здесь, чтобы не гонять мегабайты в приложение.
       if (opts.pick === 'rates' && Array.isArray(j)) j = j.filter(function (x) { return x.anime; }).map(function (x) {
-        return [x.anime.id, x.id, x.status, x.episodes || 0, x.score || 0, x.anime.name, x.anime.russian || '', x.anime.episodes || 0];
+        return [x.anime.id, x.id, x.status, x.episodes || 0, x.score || 0, x.anime.name, x.anime.russian || '', x.anime.episodes || 0, x.anime.score || ''];
       });
       if (res.statusCode < 300 && j === null) return finish(new Error('Shikimori прислал непонятный ответ'));
       finish(null, { status: res.statusCode, json: j });

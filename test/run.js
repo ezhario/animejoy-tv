@@ -21,7 +21,8 @@ var srv = http.createServer(function (q, r) {
     }
     if (/^\/engine\/ajax\/playlists\.php\?news_id=5653&xfield=playlist$/.test(q.url) && q.headers['x-requested-with']) return r.end(failPl ? '{"success":false,"message":"тест"}' : JSON.stringify({ success: true, response: nested ? teamLists : playlists }));
     if (/engine\/ajax\/rating\.php/.test(q.url)) return r.end(JSON.stringify({ success: true, rating: '', votenum: '1' }));
-    if (q.url === '/zhanry-anime.html') return send(noGenres ? '<div id="dle-content"></div>' : '<div id="dle-content">' + ['Боевые искусства', 'Гарем', 'Детектив', 'Драма', 'Исекай', 'Комедия', 'Меха', 'Мистика', 'Повседневность', 'Приключения', 'Романтика', 'Спорт', 'Фантастика', 'Фэнтези', 'Школа', 'Экшен'].map(function (g) { return '<a href="https://animejoy.ru/tags/' + encodeURIComponent(g.toLowerCase()) + '/">' + g + '</a>'; }).join(' ') + '<a href="https://animejoy.ru/ova/">OVA</a></div>');
+    if (q.url === '/zhanry-anime.html' && A[5] && !noGenres) return send(fs.readFileSync(A[5], 'utf8'));
+    if (q.url === '/zhanry-anime.html') return send(noGenres ? '<div id="dle-content"></div>' : '<div id="dle-content">' + ['Боевые искусства', 'Гарем', 'Детектив', 'Драма', 'Исекай', 'Комедия', 'Меха', 'Мистика', 'Повседневность', 'Приключения', 'Романтика', 'Спорт', 'Фантастика', 'Фэнтези', 'Школа', 'Экшен'].map(function (g) { if (g === 'Меха') return '<a href="/zhanr/meha/"><img alt="Меха"></a>'; return '<a href="https://animejoya.ru/tags/' + encodeURIComponent(g.toLowerCase()) + '/">' + g + '</a>'; }).join(' ') + '<a href="https://animejoy.ru/ova/">OVA</a></div>');
     if (/\/5653-/.test(q.url)) return send(inn ? rawTitle.replace(/dle_login_hash\s*=\s*'[^']*'/, "dle_login_hash = 'abc123'").replace(/(<ul class="unit-rating">)/, '$1<li><a onclick="doRate(5)">5</a></li>') : rawTitle);
     if (/^\/(ova\/|ongoing\/(?:page\/\d+\/)?|full_tv\/|tags\/[^\/]+\/|page\/\d+\/|index\.php.*search.*)?$/.test(q.url)) return send(main);
     r.statusCode = 404; r.end('no');
@@ -46,14 +47,14 @@ var shi = http.createServer(function (q, r) {
     r.setHeader('content-type', 'application/json');
     if (/^\/oauth\/token/.test(q.url)) { S.tokens++; return r.end(JSON.stringify({ access_token: 'new', refresh_token: 'r2', expires_in: 86400 })); }
     if (q.headers.authorization !== 'Bearer new') { r.statusCode = 401; return r.end('{}'); }
-    var full = function (x) { var n = names[x.target_id]; return Object.assign({ anime: { id: x.target_id, name: n[0], russian: n[1], episodes: n[2] } }, x); };
+    var full = function (x) { var n = names[x.target_id]; return Object.assign({ anime: { id: x.target_id, name: n[0], russian: n[1], episodes: n[2], score: x.target_id === 51 ? '7.94' : '0.0' } }, x); };
     if (/anime_rates/.test(q.url)) return r.end(JSON.stringify(S.rates.map(full)));
     var m = q.url.match(/target_id=(\d+)/);
     if (/v2\/user_rates\?/.test(q.url)) return r.end(JSON.stringify(S.rates.filter(function (x) { return x.target_id === Number(m[1]); })));
     if (q.method === 'PATCH') { var x = S.rates.filter(function (y) { return q.url.indexOf('/' + y.id) > 0; })[0]; Object.assign(x, j.user_rate); return r.end(JSON.stringify(x)); }
     if (q.method === 'POST') { var n = Object.assign({ id: 901, score: 0 }, j.user_rate); S.rates.push(n); return r.end(JSON.stringify(n)); }
-    if (/animes\?/.test(q.url)) return r.end(JSON.stringify(Object.keys(names).map(function (k) { return { id: Number(k), name: names[k][0], russian: names[k][1], episodes: names[k][2], aired_on: '2026-10-01' }; })));
-    if (/\/api\/animes\/51$/.test(q.url)) return r.end('{"id":51,"name":"x","score":"7.94"}');
+    if (/animes\?/.test(q.url)) return r.end(JSON.stringify(Object.keys(names).map(function (k) { return { id: Number(k), name: names[k][0], russian: names[k][1], episodes: names[k][2], score: k === '60' ? '6.2100000001' : '7.94', aired_on: '2026-10-01' }; })));
+    if (/\/api\/animes\/51$/.test(q.url)) return r.end('{"id":51,"name":"x","score":"7.9400000001"}');
     r.statusCode = 404; r.end('{}');
   });
 });
@@ -189,9 +190,9 @@ srv.listen(0, async function () {
   await page.evaluate(function () { history.back(); }); await page.waitForTimeout(300);
   await page.click('text=Продолжить'); assert.equal(await page.locator('.card').count(), 1);
   // жанры в поиске: стрелками до жанра, ОК, список, «Назад» на тот же жанр; запасной путь через карточки
-  await page.click('[aria-label="Поиск"]'); await page.waitForSelector('.genres .chip'); assert.equal(await page.locator('.genres .chip').count(), 16);
+  await page.click('[aria-label="Поиск"]'); await page.waitForSelector('.genres .chip'); if (A[5]) console.log('жанры с настоящей страницы:', await page.locator('.genres .chip').count(), (await page.locator('.genres .chip').allTextContents()).join(', ')); else assert.equal(await page.locator('.genres .chip').count(), 16);
   await K('ArrowDown'); await K('ArrowRight'); await page.waitForTimeout(100); await shot('28-genres'); var g1 = await page.evaluate(function () { return document.activeElement.className + '|' + document.activeElement.textContent; }); console.log('жанр под фокусом', g1); assert(/^chip/.test(g1));
-  await K('Enter'); await page.waitForSelector('.screen:not([hidden]) .card'); assert(log.some(function (l) { return l === 'GET /tags/' + encodeURIComponent(g1.split('|')[1].toLowerCase()) + '/'; }));
+  await K('Enter'); await page.waitForSelector('.screen:not([hidden]) .card'); assert(log.some(function (l) { return l === 'GET /tags/' + encodeURIComponent(g1.split('|')[1].toLowerCase()).replace(/%20/g, '+') + '/'; }));
   await page.evaluate(function () { Nav.back(); }); await page.waitForTimeout(300); assert.equal(await page.evaluate(function () { return document.activeElement.textContent; }), g1.split('|')[1]);
   await page.evaluate(function () { Nav.back(); }); await page.waitForTimeout(300); noGenres = true; await page.evaluate(function () { localStorage.removeItem('genres'); });
   await page.click('[aria-label="Поиск"]'); await page.waitForSelector('.genres .chip'); assert(await page.locator('.genres .chip:has-text("фэнтези")').count() === 1); await page.evaluate(function () { Nav.back(); }); await page.waitForTimeout(300);
@@ -274,16 +275,32 @@ srv.listen(0, async function () {
   assert.equal(await page.locator('.teams .tab').count(), 3); assert.equal(await page.locator('.chips .chip').count(), 6); assert.equal(await page.locator('.ep').count(), 12);
   await page.click('.chip:has-text("VK")'); await page.click('.teams .tab:has-text("Команда Б")'); assert.equal(await page.textContent('.chip.on'), 'VK'); assert.equal(await page.locator('.ep').count(), 8); await shot('30-teams');
   nested = false; await page.evaluate(function () { Nav.back(); }); await page.waitForTimeout(300);
+  // оценки на постере: AnimeJoy из списка, Shikimori из своего списка или поиском; закладка; «только закладки»
+  await page.waitForFunction(function () { return document.querySelectorAll('.grid .avg.by-shiki').length >= 2; }, null, { timeout: 25000 });
+  var av = function (id) { return page.evaluate(function (id) { return [].map.call(document.querySelectorAll('.grid .avgs[data-of="' + id + '"] .avg'), function (x) { return x.className.split(' ').pop().slice(3) + x.lastChild.textContent; }).join(' '); }, id); };
+  assert.equal(await av('5653'), 'joy2.6 shiki7.94'); console.log('оценки', await page.evaluate(function () { return [].map.call(document.querySelectorAll('.grid .avgs'), function (x) { return x.textContent; }).join(' | '); }));
+  assert(await page.evaluate(function () { return [].some.call(document.querySelectorAll('.grid .avg.by-shiki'), function (x) { return /6\.21$/.test(x.textContent); }); }), 'тайтл не из списка, 6.21 без хвоста');
+  // после перезапуска оценки берутся из памяти, без запросов
+  var had = await page.evaluate(function () { return Object.keys(JSON.parse(localStorage.shikiAvg)).length; }), asked = S.log.length; assert(had >= 5, 'запомнено ' + had);
+  await page.waitForFunction(function () { return Object.keys(JSON.parse(localStorage.shikiAvg)).length >= 8; }, null, { timeout: 20000 }); await page.waitForTimeout(1500); asked = S.log.length;
+  await page.reload(); await page.waitForSelector('.grid .avg.by-shiki'); assert(await page.evaluate(function () { return document.querySelectorAll('.grid .avg.by-shiki').length; }) >= 2); await page.waitForTimeout(3000);
+  var again = S.log.slice(asked).filter(function (l) { return /api\/animes/.test(l); }); assert.deepEqual(again, [], 'повторных запросов нет');
+  assert.equal(await page.locator('.plan').count(), 0); S.rates[0].status = 'planned'; S.rates[0].episodes = 0; await page.evaluate(function () { return Shiki.sync(true); });
+  assert.equal(await page.locator('.grid .plan').count(), 1); await shot('32-plan');
+  var only = async function () { await page.click('[aria-label="Настройки"]'); await page.click('.form .tab:has-text("Вид")'); await page.click('text=Показывать только закладки'); await shot('33-view'); await page.evaluate(function () { Nav.back(); }); await page.waitForTimeout(1200); };
+  await only(); assert.deepEqual(await page.evaluate(function () { return [].filter.call(document.querySelectorAll('.grid .card'), function (c) { return !c.hidden; }).map(function (c) { return c.dataset.id; }); }), ['5653']); await only();
+  S.rates[0].status = 'completed'; S.rates[0].episodes = 12; await page.evaluate(function () { return Shiki.sync(true); }); assert.equal(await page.locator('.plan').count(), 0, 'просмотрено: закладки нет');
   // метка «всё вышло»
   assert(await page.evaluate(function () { return [].every.call(document.querySelectorAll('.grid .count'), function (b) { var m = b.textContent.match(/(\d+) из (\d+)/); return !(m && +m[1] >= +m[2]) || !!b.querySelector('.out'); }); })); assert(await page.locator('.grid .out').count() > 0); assert(await page.locator('.grid .count:not(:has(.out))').count() > 0);
   // настройки «Вид»: скрыть просмотренные и вышедшие
   var vis = function () { return page.evaluate(function () { return [].filter.call(document.querySelectorAll('.screen:not([hidden]) .grid .card'), function (c) { return !c.hidden; }).map(function (c) { var b = c.querySelector('.count'); return c.dataset.id + (b && b.querySelector('.out') ? 'F' : ''); }); }); };
   var opt = async function (t) { await page.click('[aria-label="Настройки"]'); await page.click('.form .tab:has-text("Вид")'); await page.click('text=' + t); await shot('27-view'); await page.evaluate(function () { Nav.back(); }); await page.waitForTimeout(900); };
   var v0 = await vis(); assert(v0.indexOf('5653F') >= 0);
-  await opt('Скрывать просмотренные'); var v1 = await vis(); assert.equal(v1.length, v0.length - 1); assert(v1.indexOf('5653F') < 0);
+  await opt('Скрывать просмотренные'); var v1 = await vis(); assert.equal(v1.length, v0.length - 1); assert(v1.indexOf('5653F') < 0); assert(/Ещё 1 скрыто настройками вида/.test(await page.textContent('.screen:not([hidden]) > .status')));
+  await shot('34-off'); await page.click('.status .btn:has-text("Показать")'); await page.waitForTimeout(200); assert.equal((await vis()).length, v0.length); assert.equal(await page.evaluate(function () { return document.activeElement.dataset.id; }), '5653'); await page.click('.tab:has-text("Новое")'); await page.waitForTimeout(900);
   await opt('Скрывать полностью вышедшие'); var v2 = await vis(); assert(v2.length > 0 && v2.every(function (x) { return !/F/.test(x); }), JSON.stringify(v2)); await shot('26-home');
   await page.click('.tab:has-text("Завершённые")'); await page.waitForTimeout(900); var v3 = await vis(); assert(v3.some(function (x) { return /F/.test(x); }) && v3.indexOf('5653F') < 0);
-  await page.click('.tab:has-text("Новое")'); await page.waitForTimeout(500); await opt('Скрывать просмотренные'); await opt('Скрывать полностью вышедшие'); assert.equal((await vis()).length, v0.length);
+  await page.click('.tab:has-text("Новое")'); await page.waitForTimeout(500); await opt('Скрывать просмотренные'); await opt('Скрывать полностью вышедшие'); assert.equal((await vis()).length, v0.length); assert(!/скрыто/.test(await page.textContent('.screen:not([hidden]) > .status')));
   // число на нике: досмотрено, значит пусто; вышло больше, чем просмотрено, значит 1
   assert.equal(await page.locator('.who .pill').count(), 0); S.rates[0].status = 'watching'; S.rates[0].episodes = 11; await page.evaluate(function () { return Shiki.sync(true); });
   assert.equal(await page.textContent('.who .pill'), '1'); assert(log.some(function (l) { return l === 'GET /ongoing/'; }));

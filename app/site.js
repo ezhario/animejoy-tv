@@ -80,6 +80,9 @@ var Site = (function () {
     };
   }
 
+  // В списках сайт отдаёт оценку только целыми звёздами: ширина 60% значит 3 из 5.
+  function stars(a) { var c = a.querySelector('.current-rating'), m = c && (c.getAttribute('style') || '').match(/width:\s*([\d.]+)%/); return m ? Math.round(m[1] / 2) / 10 : 0; }
+
   function parseList(doc) {
     var items = [];
     doc.querySelectorAll('article.shortstory').forEach(function (a) {
@@ -88,7 +91,7 @@ var Site = (function () {
       var m = link.getAttribute('href').match(/\/(\d+)-[^\/]*\.html/);
       if (!m) return;
       var n = names(a);
-      items.push({ id: m[1], url: abs(link.getAttribute('href')), title: n.title, original: n.original, count: n.count, full: !!a.querySelector('.full_tv'), poster: poster(a) });
+      items.push({ id: m[1], url: abs(link.getAttribute('href')), title: n.title, original: n.original, count: n.count, full: !!a.querySelector('.full_tv'), rate: stars(a), poster: poster(a) });
     });
     return items;
   }
@@ -170,26 +173,36 @@ var Site = (function () {
   }
 
   // Куда ведёт ссылка в деталях тайтла: поиск по сайту или список по тегу. Остальное показываем текстом.
+  // animejoya.ru: второй адрес того же сайта, на него ведут жанры. Сами запросы всё равно идут на основной.
+  function ours(u) { return u.origin === new URL(BASE).origin || /(^|\.)animejoya?\.ru$/.test(u.hostname); }
   function target(href) {
     var u; try { u = new URL(href, BASE + '/'); } catch (e) { return null; }
-    if (u.origin !== new URL(BASE).origin && !/(^|\.)animejoy\.ru$/.test(u.hostname)) return null;
+    if (!ours(u)) return null;
     if (u.searchParams.get('do') === 'search' && u.searchParams.get('story')) return { search: u.searchParams.get('story') };
     if (/^\/tags\/[^\/]+\/?$/.test(u.pathname)) return { section: u.pathname.replace(/^\//, '').replace(/\/?$/, '/') };
     return null;
   }
   // Жанры: ссылки со страницы «По жанрам»; если их там не видно, те, что встретились на карточках каталога.
   function genres() {
+    // Вид ссылок на странице жанров заранее не известен: берём любой раздел сайта, кроме общих и отдельных страниц.
+    function section(href) {
+      var u; try { u = new URL(href, BASE + '/'); } catch (e) { return null; }
+      if (!ours(u)) return null;
+      if (u.search || /\.\w+$/.test(u.pathname) || /^\/($|(tv-serialy|ongoing|full_tv|ova|anime-films|anons|news|user|page|tags)\/?$|user\/|page\/|engine\/)/.test(u.pathname)) return null;
+      return { section: u.pathname.replace(/^\//, '').replace(/\/?$/, '/') };
+    }
+    function label(a) { var i = a.querySelector('img'); return text(a) || (a.getAttribute('title') || '').trim() || (i ? (i.getAttribute('alt') || i.getAttribute('title') || '').trim() : ''); }
     function pick(links) {
       var seen = {}, out = [];
       [].forEach.call(links, function (a) {
-        var to = target(a.getAttribute('href')), name = text(a).replace(/\s*\(?\d+\)?$/, ''), key = to && (to.section || to.search);
+        var to = target(a.getAttribute('href')) || section(a.getAttribute('href')), name = label(a).replace(/\s*\(?\d+\)?$/, ''), key = to && (to.section || to.search);
         if (!to || !name || name.length > 40 || seen[key]) return;
         seen[key] = 1; out.push({ name: name, to: to });
       });
       return out;
     }
     return request('zhanry-anime.html').then(function (r) {
-      return pick(note(parse(r.body)).querySelectorAll('#dle-content a[href]'));
+      return pick(note(parse(r.body)).querySelectorAll('#dle-content a[href], #content a[href], article a[href]'));
     }, function (e) { if (e.lost) throw e; return []; }).then(function (l) {
       if (l.length >= 5) return l;
       return request('').then(function (r) {

@@ -105,3 +105,10 @@ header { gap: 16px; } .tabs { min-width: 0; overflow-x: auto; } .tabs::-webkit-s
 .teams { flex-wrap: wrap; margin-bottom: 16px; }
 .rates { margin-top: 14px; } .rates .stars { margin-top: 0; min-height: 0; } .rates .little { gap: 0; margin-top: 4px; }
 .little .star { font-size: 28px; padding: 3px 4px 5px; border-radius: 8px; } .little .dim { margin-left: 12px; }
+.avgs { position: absolute; right: 10px; bottom: 10px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.site { position: relative; width: 30px; height: 30px; flex: none; } .site img { width: 30px; height: 30px; border-radius: 6px; display: block; background: #fff; object-fit: contain; }
+.site i { position: absolute; right: -7px; bottom: -6px; font: 22px/22px Arial, sans-serif; color: #ffcf5a; -webkit-text-stroke: 3px #141414; paint-order: stroke fill; text-shadow: 0 0 2px #141414, 0 0 2px #141414; }
+.avg { padding: 4px 8px 4px 5px; gap: 8px; font-size: 22px; height: 36px; } .avg .site, .avg .site img { width: 26px; height: 26px; }
+.avgs.lift { bottom: 96px; }
+.plan { position: absolute; left: -9px; top: -7px; color: #ffcf5a; display: block; line-height: 0; } .site b { display: block; font-size: 24px; line-height: 30px; text-align: center; }
+.plan svg { width: 22px; height: 24px; stroke: #141414; stroke-width: 2; paint-order: stroke; }

@@ -31,6 +31,7 @@
   var ICONS = {
     film: '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M8 4.5v15M16 4.5v15M3 9.5h5M3 14.5h5M16 9.5h5M16 14.5h5"/>',
     eye: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    mark: '<path fill="currentColor" d="M6.5 3h11v18L12 16.5 6.5 21z"/>',
     done: '<path d="M4.5 12.5 10 18 20 6.5"/>'
   };
   function icon(name) {
@@ -71,12 +72,15 @@
   }
   Shiki.onChange(function () {
     [].forEach.call(document.querySelectorAll('.seen-n'), function (b) { fillSeen(b, b.item); });
+    [].forEach.call(document.querySelectorAll('.count'), fillCount);
+    [].forEach.call(document.querySelectorAll('.avgs'), fillAvg);
     [].forEach.call(document.querySelectorAll('.card'), function (c) { if (c.sift && c !== document.activeElement) c.sift(); });
     [].forEach.call(document.querySelectorAll('.who'), paintWho);
   });
   // Что прятать в разделах: настройки «Вид».
-  function hiding(item) { return (Site.load('hideOut', false) && finished(item)) || (Site.load('hideSeen', false) && progress(item).all); }
-  function hidingSeen(item) { return Site.load('hideSeen', false) && progress(item).all; }
+  function notPlanned(item) { return Site.load('onlyPlan', false) && Shiki.linked() && !planned(item); }
+  function hiding(item) { return notPlanned(item) || (Site.load('hideOut', false) && finished(item)) || (Site.load('hideSeen', false) && progress(item).all); }
+  function hidingSeen(item) { return notPlanned(item) || Site.load('hideSeen', false) && progress(item).all; }
 
   // Тайтлы со статусом «смотрю», у которых на сайте вышло больше серий, чем просмотрено.
   function unseen() {
@@ -97,10 +101,14 @@
 
   // «12 из 12» и подобное: вышло всё. Число без «из» ничего не обещает, такое не отмечаем.
   function finished(item) { if (item.full) return true; var m = (item.count || '').match(/(\d+)\s*из\s*(\d+)/); return !!m && Number(m[2]) > 0 && Number(m[1]) >= Number(m[2]); }
-  function countBadge(item) {
-    var ico = icon('film'), out = finished(item);
+  function planned(item) { return (Shiki.find(item) || {}).status === 'planned'; }
+  function countBadge(item) { var b = h('div', { class: 'badge count' }); b.item = item; fillCount(b); return b; }
+  function fillCount(b) {
+    var item = b.item, ico = icon('film'), out = finished(item), plan = planned(item);
+    b.textContent = ''; b.hidden = !item.count && !plan;
     if (out) { var dot = h('i', { class: 'out', 'aria-label': 'Все серии вышли' }); dot.innerHTML = '<svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="#10301c" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.4 5 8.8 9.5 3.6"/></svg>'; ico.appendChild(dot); }
-    return h('div', { class: 'badge count' }, ico, h('span', { text: item.count }));
+    if (plan) { var tag = icon('mark'); tag.className = 'plan'; tag.setAttribute('aria-label', 'В планах на Shikimori'); ico.appendChild(tag); }
+    b.appendChild(ico); if (item.count) b.appendChild(h('span', { text: item.count }));
   }
 
   // Метки на постере: сколько вышло и сколько просмотрено.
@@ -108,14 +116,40 @@
     var seen = h('div', { class: 'badge seen-n', 'data-of': item.id });
     seen.item = item;
     fillSeen(seen, item);
-    return h('div', { class: 'badges' }, item.count ? countBadge(item) : null, seen);
+    return h('div', { class: 'badges' }, countBadge(item), seen);
   }
+
+  // Оценки на карточке: сверху AnimeJoy, под ней Shikimori. Точная оценка AnimeJoy известна, только если тайтл открывали.
+  var LOGO = { joy: 'largeIcon.png', shiki: 'https://img.shikiimg.com/static/favicons/ms-icon-144x144.png' }, joyAvg = null;
+  function exact(id) { if (!joyAvg) joyAvg = Site.load('joyAvg', {}); return joyAvg[id] || 0; }
+  function learn(t) {
+    var v = parseFloat(String(t.rating.avg).replace(',', '.')) || 0;
+    if (!v || exact(t.id) === v) return;
+    joyAvg[t.id] = v; var ids = Object.keys(joyAvg); if (ids.length > 1000) delete joyAvg[ids[0]];
+    Site.save('joyAvg', joyAvg); paintAvg(t.id);
+  }
+  function fillAvg(box) {
+    var it = box.item;
+    box.textContent = ''; box.classList.toggle('lift', (it.count || '').length > 8); // «110 из 120» занимает всю строку
+    [['joy', exact(it.id) || it.rate], ['shiki', Shiki.avg(it)]].forEach(function (x) {
+      if (!x[1]) return;
+      box.appendChild(h('div', { class: 'badge avg by-' + x[0] }, h('span', { class: 'site' }, h('img', { src: LOGO[x[0]], alt: '', on: { error: function () { this.replaceWith(h('b', { text: 'S' })); } } }), h('i', { text: '★' })), h('span', { text: String(x[1]) })));
+    });
+  }
+  function paintAvg(id) { [].forEach.call(document.querySelectorAll('.avgs[data-of="' + id + '"]'), fillAvg); }
+  // Оценку Shikimori спрашиваем только для карточек, которые попали на экран.
+  var eyes = window.IntersectionObserver ? new IntersectionObserver(function (l) {
+    l.forEach(function (e) { if (e.isIntersecting) { eyes.unobserve(e.target); if (Shiki.linked()) Shiki.want(e.target.item, paintAvg); } });
+  }) : null;
+  function averagesOf(item) { var b = h('div', { class: 'avgs', 'data-of': item.id }); b.item = item; fillAvg(b); return b; }
 
   function card(item, sub) {
     var img = h('img', { src: item.poster, alt: '', loading: 'lazy', on: { error: function () { this.style.visibility = 'hidden'; } } });
-    return h('button', { class: 'card f', on: { click: function () { openTitle(item); } } },
-      h('div', { class: 'poster' }, img, badges(item)),
+    var el = h('button', { class: 'card f', on: { click: function () { openTitle(item); } } },
+      h('div', { class: 'poster' }, img, averagesOf(item), badges(item)),
       h('div', { class: 'c-title', text: item.title }), h('div', { class: 'c-sub', text: sub || item.original }));
+    if (eyes) { el.item = item; eyes.observe(el); }
+    return el;
   }
 
   // Сетка с подгрузкой страниц. С cacheKey сначала показывает сохранённое, а свежее подмешивает фоном.
@@ -123,9 +157,9 @@
   function feed(grid, status, fetchPage, emptyText, cacheKey, onSync, hide) {
     var cached = cacheKey ? Site.load(cacheKey, null) : null;
     var order = cached ? cached.items : [], fresh = [], nodes = {};
-    var budget = 0, page = 0, busy = false, more = true, dead = false, at = cached ? cached.at : 0;
+    var budget = 0, reveal = false, page = 0, busy = false, more = true, dead = false, at = cached ? cached.at : 0;
 
-    function same(a, b) { return a.title === b.title && a.count === b.count && a.poster === b.poster && a.url === b.url; }
+    function same(a, b) { return a.title === b.title && a.count === b.count && a.rate === b.rate && a.poster === b.poster && a.url === b.url; }
     // Приводит карточки на экране к списку order, не трогая лишнего и не теряя фокус.
     function draw() {
       var focused = grid.contains(document.activeElement) ? document.activeElement.dataset.id : null, moved = false;
@@ -141,7 +175,7 @@
       });
       if (moved && focused && nodes[focused] && document.activeElement !== nodes[focused].el) Nav.focus(nodes[focused].el);
     }
-    function sift(el, it) { el.hidden = !!hide(it); }
+    function sift(el, it) { el.hidden = !reveal && !!hide(it); }
     function shown() { return [].filter.call(grid.children, function (c) { return !c.hidden; }); }
     function merge(items) {
       var ids = {};
@@ -155,6 +189,16 @@
     function sync(on) { if (onSync) onSync(on); }
     // Когда многое скрыто, за один заход просматриваем не больше шести страниц, дальше по кнопке.
     function next() { if (!busy) { budget = 6; pull(); } }
+    // Внизу списка пишем, сколько спрятали настройки «Вид», иначе короткий список выглядит как ошибка.
+    function tell(few) {
+      var off = grid.children.length - few;
+      status.textContent = !order.length ? emptyText : off && (!more || few < 18) ? (few ? 'Ещё ' + off + ' скрыто' : 'Здесь всё скрыто') + ' настройками вида. ' : '';
+      if (order.length && off && (!more || few < 18)) status.appendChild(h('button', { class: 'btn f', text: 'Показать', on: { click: function () {
+        var first = [].filter.call(grid.children, function (c) { return c.hidden; })[0];
+        reveal = true; [].forEach.call(grid.children, function (c) { if (c.sift) c.sift(); });
+        tell(shown().length); Nav.focus(first);
+      } } }));
+    }
     function pull() {
       if (busy || !more || dead) return;
       var background = page === 0 && order.length > 0;
@@ -168,7 +212,7 @@
         if (page === 1) at = Date.now();
         if (cacheKey) Site.save(cacheKey, { at: at, items: order.slice(0, CACHE_MAX) });
         var few = shown().length;
-        status.textContent = few ? '' : order.length ? 'Здесь всё скрыто настройками вида. ' : emptyText;
+        tell(few);
         if (more && few < 18) {
           if (--budget > 0) pull();
           else status.appendChild(h('button', { class: 'btn f', text: 'Искать дальше', on: { click: next } }));
@@ -191,7 +235,7 @@
     next();
     return {
       stop: function () { dead = true; sync(false); }, next: next,
-      sift: function () { var n = shown().length; [].forEach.call(grid.children, function (c) { if (c.sift) c.sift(); }); var now = shown().length; if (now < n && now < 18) next(); else if (now > n) status.textContent = ''; },
+      sift: function () { var n = shown().length; [].forEach.call(grid.children, function (c) { if (c.sift) c.sift(); }); var now = shown().length; if (now < n && now < 18 && more) next(); else if (now !== n && !busy) tell(now); },
       refresh: function () { if (!busy && Date.now() - at > STALE) { page = 0; fresh = []; more = true; next(); } }
     };
   }
@@ -289,7 +333,7 @@
       scenes.appendChild(b);
     });
     // Кэш: сохранённые списки. Вход, просмотренное и привязка Shikimori сюда не входят и при сбросе остаются.
-    function cacheKeys() { return Object.keys(localStorage).filter(function (k) { return /^list:/.test(k) || k === 'popular' || k === 'pages' || k === 'genres' || k === 'ongoing' || k === 'shikiRates'; }); }
+    function cacheKeys() { return Object.keys(localStorage).filter(function (k) { return /^list:/.test(k) || k === 'popular' || k === 'pages' || k === 'genres' || k === 'ongoing' || k === 'shikiAvg' || k === 'shikiRates'; }); }
     var size = h('p', {});
     function weigh() {
       var n = cacheKeys().reduce(function (s, k) { return s + (k.length + localStorage.getItem(k).length) * 2; }, 0) / 1048576;
@@ -304,11 +348,11 @@
     }
     var bar = h('nav', { class: 'tabs' }), body = h('div', { class: 'form' });
     [['Фон', [scenes]],
-      ['Вид', [toggle('Скрывать полностью вышедшие', 'hideOut'), toggle('Скрывать просмотренные', 'hideSeen'), h('p', { class: 'dim', text: 'Действует в разделах, жанрах и списках. В поиске и «Продолжить» видно всё. В «Завершённых» вышедшие не скрываются.' })]],
+      ['Вид', [toggle('Скрывать полностью вышедшие', 'hideOut'), toggle('Скрывать просмотренные', 'hideSeen'), Shiki.linked() ? toggle('Показывать только закладки', 'onlyPlan') : null,  h('p', { class: 'dim', text: 'Закладки: то, что на Shikimori «в планах». Действует в разделах, жанрах и списках. В поиске и «Продолжить» видно всё. В «Завершённых» вышедшие не скрываются.' })]],
       ['Память', [size, drop, h('p', { class: 'dim', text: 'Вход и просмотренные серии останутся.' })]]].forEach(function (t, i) {
       var b = h('button', { class: 'tab f', text: t[0], 'data-first': i === 0, on: { click: function () {
         [].forEach.call(bar.children, function (c) { c.classList.toggle('on', c === b); });
-        body.textContent = ''; t[1].forEach(function (x) { body.appendChild(x); });
+        body.textContent = ''; t[1].forEach(function (x) { if (x) body.appendChild(x); });
       } } });
       bar.appendChild(b);
     });
@@ -441,6 +485,7 @@
     function render(t) {
       t.id = item.id; t.url = item.url;
       if (!t.poster) t.poster = item.poster;
+      learn(t);
       var last = Site.load('watch', {})[t.id];
       var group = t.groups.filter(function (g) { return last && g.name === last.group; })[0] || t.groups.filter(function (g) { return g.direct; })[0] || t.groups[0];
       var players = h('div', { class: 'chips' }), eps = h('div', { class: 'eps' });
