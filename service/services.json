@@ -1,0 +1,5 @@
+{
+  "id": "ru.ezhario.animejoy.service",
+  "description": "HTTP and cookies for AnimeJoy",
+  "services": [{ "name": "ru.ezhario.animejoy.service", "description": "HTTP and cookies for AnimeJoy" }]
+}

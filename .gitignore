@@ -1,0 +1,9 @@
+.tv
+.DS_Store
+node_modules/
+app/shikimori-token.js
+.shikimori
+*.ipk
+shikimori-icon.png
+shikimori-icon-2.png
+shikimori-icon-3.png
